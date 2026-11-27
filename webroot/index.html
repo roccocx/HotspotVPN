@@ -1,0 +1,103 @@
+<!DOCTYPE html>
+<html lang="zh-CN">
+<head>
+<meta charset="utf-8">
+<meta name="viewport" content="width=device-width, initial-scale=1">
+<title>热点 VPN 共享</title>
+<style>
+  :root { color-scheme: light dark; }
+  body { font-family: system-ui, sans-serif; margin: 16px; line-height: 1.5; }
+  h1 { font-size: 20px; margin: 4px 0 12px; }
+  .card { border: 1px solid rgba(128,128,128,.35); border-radius: 12px; padding: 12px 14px; margin-bottom: 12px; }
+  .row { display: flex; justify-content: space-between; align-items: center; padding: 4px 0; }
+  .k { opacity: .65; }
+  .v { font-weight: 600; text-align: right; word-break: break-all; }
+  .on { color: #1a9e4b; } .off { color: #c0392b; }
+  select, button { font-size: 15px; padding: 6px 10px; }
+  .hint { font-size: 13px; opacity: .6; }
+  .switch { position: relative; width: 50px; height: 28px; flex: none; }
+  .switch input { opacity: 0; width: 0; height: 0; }
+  .slider { position: absolute; inset: 0; border-radius: 28px; background: #999; transition: .2s; cursor: pointer; }
+  .slider:before { content: ""; position: absolute; width: 22px; height: 22px; left: 3px; top: 3px; border-radius: 50%; background: #fff; transition: .2s; }
+  .switch input:checked + .slider { background: #1a9e4b; }
+  .switch input:checked + .slider:before { transform: translateX(22px); }
+</style>
+</head>
+<body>
+<h1>热点 VPN 共享</h1>
+
+<div class="card">
+  <div class="row"><span class="k">功能开关</span>
+    <label class="switch"><input type="checkbox" id="enabled"><span class="slider"></span></label>
+  </div>
+  <div class="row"><span class="k">IPv6 处理</span>
+    <select id="ipv6">
+      <option value="drop">拦截转发（防绕过隧道）</option>
+      <option value="off">不处理</option>
+    </select>
+  </div>
+  <p class="hint">拦截模式下，热点客户端的 IPv6 转发会被丢弃，客户端自动回落到走隧道的 IPv4。修改后看门狗会在数秒内应用。</p>
+</div>
+
+<div class="card" id="status">
+  <div class="row"><span class="k">热点状态</span><span class="v" id="s_hotspot">…</span></div>
+  <div class="row"><span class="k">热点接口 / 网段</span><span class="v" id="s_ap">…</span></div>
+  <div class="row"><span class="k">VPN 接口（TUN）</span><span class="v" id="s_tun">…</span></div>
+  <div class="row"><span class="k">BPF 快速转发</span><span class="v" id="s_bpf">…</span></div>
+  <div class="row"><span class="k">规则已生效</span><span class="v" id="s_applied">…</span></div>
+</div>
+
+<p class="hint">原理：热点开启时自动探测热点接口与网段，摘除安卓 12+ 的 BPF 热点转发程序，把客户端流量改道进 VPN 的 TUN 接口并做 NAT；热点关闭后自动撤除全部规则。</p>
+
+<script>
+var MOD = "/data/adb/modules/hotspot_vpn_share";
+var cfg = { ENABLED: "1", IPV6_MODE: "drop" };
+
+function exec(cmd) {
+  return ksu.exec(cmd).then(function (r) { return r.stdout || ""; });
+}
+function parseKV(text) {
+  var o = {};
+  text.split("\n").forEach(function (line) {
+    var i = line.indexOf("=");
+    if (i > 0) o[line.slice(0, i)] = line.slice(i + 1);
+  });
+  return o;
+}
+function refresh() {
+  exec("sh " + MOD + "/hotspot-vpn.sh status").then(function (out) {
+    var s = parseKV(out);
+    cfg.ENABLED = s.enabled || "1";
+    cfg.IPV6_MODE = s.ipv6_mode || "drop";
+    document.getElementById("enabled").checked = cfg.ENABLED === "1";
+    document.getElementById("ipv6").value = cfg.IPV6_MODE;
+    var hs = document.getElementById("s_hotspot");
+    hs.textContent = s.hotspot === "on" ? "已开启" : "未开启";
+    hs.className = "v " + (s.hotspot === "on" ? "on" : "off");
+    document.getElementById("s_ap").textContent =
+      s.ap ? s.ap + " · " + (s.state_SUBNET || s.subnet || "") : "—";
+    document.getElementById("s_tun").textContent = s.tun || "—";
+    var bpf = document.getElementById("s_bpf");
+    if (s.hotspot !== "on") { bpf.textContent = "—"; bpf.className = "v"; }
+    else if (s.bpf === "detached") { bpf.textContent = "已摘除（走隧道）"; bpf.className = "v on"; }
+    else { bpf.textContent = "仍挂载"; bpf.className = "v off"; }
+    var ap = document.getElementById("s_applied");
+    ap.textContent = s.applied === "yes" ? "是" : "否";
+    ap.className = "v " + (s.applied === "yes" ? "on" : "off");
+  }).catch(function () {});
+}
+function save() {
+  var cmd = "printf 'ENABLED=%s\\nIPV6_MODE=%s\\n' '" + cfg.ENABLED + "' '" + cfg.IPV6_MODE + "' > " + MOD + "/config.conf";
+  exec(cmd).then(function () { if (window.ksu && ksu.toast) ksu.toast("已保存"); setTimeout(refresh, 800); });
+}
+document.getElementById("enabled").addEventListener("change", function (e) {
+  cfg.ENABLED = e.target.checked ? "1" : "0"; save();
+});
+document.getElementById("ipv6").addEventListener("change", function (e) {
+  cfg.IPV6_MODE = e.target.value; save();
+});
+refresh();
+setInterval(refresh, 3000);
+</script>
+</body>
+</html>

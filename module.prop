@@ -1,0 +1,7 @@
+id=hotspot_vpn_share
+name=热点 VPN 共享 · Hotspot VPN Share
+version=1.0.0
+versionCode=1
+author=roccocx
+description=让连接手机热点的设备自动经本机 VPN 隧道出网：运行时自动探测热点接口、网段与 TUN 路由表，并处理安卓 12+ 的 BPF 快速转发。Share the phone's VPN tunnel with hotspot clients — runtime auto-detection, BPF-offload aware.
+updateJson=https://raw.githubusercontent.com/roccocx/HotspotVPN/main/update.json
